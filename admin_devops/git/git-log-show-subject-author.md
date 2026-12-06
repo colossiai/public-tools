@@ -42,7 +42,9 @@ git log --format='%h %an %s' --author='<name>'
 ## Save it as an alias
 
 ```bash
-git config --global alias.lg "log --format='%C(yellow)%h%C(reset) %C(blue)%an%C(reset)%C(auto)%d%C(reset) %s'"
+
+git config --global alias.lg "log --format='%C(yellow)%h%C(reset) %C(green)%cs%C(reset) %C(blue)%an%C(reset)%C(auto)%d%C(reset) %s'"
+
 # then:
 git lg -20
 ```
