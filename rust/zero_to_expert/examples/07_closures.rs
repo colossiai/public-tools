@@ -5,9 +5,13 @@
 // A closure is an anonymous function that can CAPTURE its environment. Which of
 // the three closure traits it implements is decided by HOW it uses captures:
 //
-//   * Fn      — captures by shared ref (&). Callable many times, reads only.
-//   * FnMut   — captures by mutable ref (&mut). Callable many times, mutates.
-//   * FnOnce  — captures by value (move) and consumes them. Callable once.
+//   * Fn      — the body only READS its captures. Callable many times.
+//   * FnMut   — the body MUTATES a capture. Callable many times, needs `&mut`.
+//   * FnOnce  — the body MOVES a capture OUT (consumes it). Callable once.
+//
+// That is about what the BODY DOES, not how the capture is stored: a `move`
+// closure that only reads its (now owned) captures is still `Fn` — see
+// `make_adder` below.
 //
 // Every closure is FnOnce; some are also FnMut; some are also Fn (a hierarchy).
 // `move` forces capture-by-value, which is how you hand state to another thread
@@ -57,7 +61,7 @@ fn main() {
     // FnOnce: closure consumes a captured String (moves it out), so it's callable
     // only once. Calling it twice would not compile.
     let greeting = String::from("hello");
-    let consume = move || greeting + " world"; // moves & consumes `greeting`
+    let consume = || greeting + " world"; // body moves `greeting` out => FnOnce
     println!("FnOnce produced: {}", consume());
 
     // Returned closure that outlives its maker.

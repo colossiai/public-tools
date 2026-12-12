@@ -20,12 +20,12 @@ version?** Zero external dependencies — everything is `std` only.
 | 01 | [`01_fixed_point_price.rs`](examples/01_fixed_point_price.rs) | **Fixed-point price** | `repr(transparent)` newtype: `Px` ≠ `Qty` ≠ `i64`, checked overflow | [✓](../../cpp/expert_trading_features/01_fixed_point_price.cpp) |
 | 02 | [`02_spsc_ring_buffer.rs`](examples/02_spsc_ring_buffer.rs) | **Lock-free SPSC ring** | SP/SC contract encoded in types (one `Producer`, one `Consumer`) | [✓](../../cpp/expert_trading_features/02_spsc_ring_buffer.cpp) |
 | 03 | [`03_false_sharing.rs`](examples/03_false_sharing.rs) | **False sharing** | `#[repr(align(64))]` as a reusable `CachePadded<T>` | [✓](../../cpp/expert_trading_features/03_false_sharing.cpp) |
-| 04 | [`04_object_pool.rs`](examples/04_object_pool.rs) | **Object pool / free list** | typed `Handle` consumed by `release` — no raw-pointer UAF | [✓](../../cpp/expert_trading_features/04_object_pool.cpp) |
-| 05 | [`05_order_book.rs`](examples/05_order_book.rs) | **Array-indexed order book** | flat `Vec` grid, bounds-checked in debug, vs `BTreeMap` | [✓](../../cpp/expert_trading_features/05_order_book.cpp) |
+| 04 | [`04_object_pool.rs`](examples/04_object_pool.rs) | **Object pool / free list** | non-`Copy` typed `Handle` consumed by `release` — no raw-pointer UAF | [✓](../../cpp/expert_trading_features/04_object_pool.cpp) |
+| 05 | [`05_order_book.rs`](examples/05_order_book.rs) | **Array-indexed order book** | flat `Vec` grid, always bounds-checked, vs `BTreeMap` | [✓](../../cpp/expert_trading_features/05_order_book.cpp) |
 | 06 | [`06_branchless_and_prefetch.rs`](examples/06_branchless_and_prefetch.rs) | **Branchless & prefetch** | `core::arch` `_mm_prefetch` + cfg fallback; a reality check | [✓](../../cpp/expert_trading_features/06_branch_and_prefetch.cpp) |
 | 07 | [`07_low_latency_timestamp.rs`](examples/07_low_latency_timestamp.rs) | **Cycle-accurate timing** | `rdtscp`/`lfence` via `core::arch` + `cfg`, latency percentiles | [✓](../../cpp/expert_trading_features/07_low_latency_timestamp.cpp) |
 | 08 | [`08_static_dispatch.rs`](examples/08_static_dispatch.rs) | **Static dispatch** | `enum` + `match` as the idiomatic CRTP analog; vs `Box<dyn>` | [✓](../../cpp/expert_trading_features/08_static_dispatch_crtp.cpp) |
-| 09 | [`09_seqlock.rs`](examples/09_seqlock.rs) | **Seqlock top-of-book** | unsafe protocol behind a safe generic `SeqLock<T>` | — |
+| 09 | [`09_seqlock.rs`](examples/09_seqlock.rs) | **Seqlock top-of-book** | unsafe protocol behind a safe API; single `Writer` enforced by types | — |
 | 10 | [`10_order_state_typestate.rs`](examples/10_order_state_typestate.rs) | **Type-state order lifecycle** | illegal transitions are *compile errors*, zero-cost | — |
 | 11 | [`11_zero_copy_wire.rs`](examples/11_zero_copy_wire.rs) | **Zero-copy wire decode** | `repr(C)` view, lifetime-tied to the buffer, no alloc | — |
 
@@ -33,7 +33,7 @@ version?** Zero external dependencies — everything is `std` only.
 
 ```sh
 cargo run --release --example 02_spsc_ring_buffer   # run one demo (release = real numbers)
-cargo test --examples                               # run the embedded tests (29 of them)
+cargo test --examples                               # run the embedded tests (30 of them)
 cargo bench                                         # micro-benchmarks (see below)
 ```
 
@@ -52,11 +52,11 @@ collection's reports, so the two are directly comparable.
 The results split into two groups:
 
 - **Real performance levers** (same as C++): false sharing **~6×** (03), object pool
-  **~32×** (04), array book vs `BTreeMap` **~110×** (05), seqlock vs mutex read
+  **~32×** best case (04), array book vs `BTreeMap` up to **~110×** (05), seqlock vs mutex read
   **~15×** (09), static vs dynamic dispatch **~2.1×** (08).
 - **Safety that costs ~nothing** — where Rust's type system buys correctness for
   free: the fixed-point newtype (01, actually ~1.8× *faster*), the type-state order
-  lifecycle **~1.0×** (10), the zero-copy decoder **~1.15×** + zero allocation (11).
+  lifecycle **~1.0×** (10), the zero-copy decoder **~1.15×** (11).
 
 ## The recurring themes (and how Rust expresses them)
 

@@ -41,11 +41,14 @@ fn no_inheritance_use_composition() {
     println!("[no-inherit] {}", Dog.speak());
 }
 
-// --- (c) Integer overflow PANICS in debug (wraps silently in C/Java/Go) ------
+// --- (c) Integer overflow PANICS in debug (Java/Go wrap silently; signed is UB in C/C++)
 fn integer_overflow_is_checked() {
     let x: u8 = 250;
-    // let y = x + 10;              // ← debug build: PANIC "attempt to add with overflow"
-    //                             //   release build: wraps to 4 (documented)
+    // let y = x + 10;              // ← with constants the compiler sees it: COMPILE error
+    //                             //   ("this arithmetic operation will overflow")
+    // With a value only known at runtime, the same `x + step` is:
+    //   debug build:   PANIC "attempt to add with overflow"
+    //   release build: wraps to 4 (defined behavior, never UB)
     // Be explicit about which behavior you want:
     println!(
         "[overflow] checked={:?}  wrapping={}  saturating={}",

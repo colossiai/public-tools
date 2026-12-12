@@ -5,8 +5,8 @@
 // `unsafe` does NOT turn off the borrow checker. It unlocks five extra powers the
 // compiler can't verify for you:
 //   1. dereference a raw pointer            4. implement an unsafe trait
-//   2. call an unsafe / extern "C" function 5. access a mutable static / union
-//   3. access fields of a union
+//   2. call an unsafe / extern "C" function 5. access fields of a `union`
+//   3. read or write a `static mut`
 //
 // The expert discipline: keep `unsafe` BLOCKS tiny, uphold the documented
 // invariants, and expose a SAFE abstraction so callers never write `unsafe`.
@@ -60,7 +60,11 @@ struct CPoint {
 }
 
 fn c_abs(n: i32) -> i32 {
-    // SAFETY: `abs` is a pure libc function with no preconditions on `n`.
+    // C's `abs(INT_MIN)` is undefined behavior (the result isn't representable).
+    // A safe wrapper must rule that input out itself — this check IS the wrapper.
+    assert!(n != i32::MIN, "abs(i32::MIN) is not representable");
+    // SAFETY: `abs` is a pure libc function whose only precondition, n != INT_MIN,
+    // was checked above.
     unsafe { abs(n) }
 }
 

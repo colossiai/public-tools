@@ -45,13 +45,13 @@ For server workloads:
 
 ```
 [dependencies]  
-jemallocator = "0.5"
+tikv-jemallocator = "0.6"   # the maintained successor of `jemallocator`
 
 ```
 
 ```rust
 #[global_allocator]  
-static ALLOC: jemallocator::Jemalloc = jemallocator::Jemalloc;
+static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 ```
 
 For extreme low-latency (HFT, realtime):
@@ -104,20 +104,22 @@ counter.fetch_add(1, Ordering::Relaxed);
 
 ## **4. Data Layout & Cache Locality**
 
-### **Struct of Arrays (SoA) over Array of Structs (AoS)**
+### **Struct of Arrays (SoA) vs Array of Structs (AoS)**
 
-Bad:
+Pick by access pattern, not by rule. AoS — fine when you read the fields together
+(e.g. `price * qty` per order):
 
 ```rust
-struct Order { price: f64, qty: u32 }  
+struct Order { price: i64, qty: u32 } // fixed-point ticks, never f64 for prices  
 Vec<Order>
 ```
 
-Better:
+SoA — better when a hot loop scans ONE field across many records (denser cache
+lines, vectorizes):
 
 ```rust
 struct Orders {  
-    price: Vec<f64>,  
+    price: Vec<i64>,  
     qty: Vec<u32>,  
 }
 ```
@@ -140,13 +142,14 @@ Avoid false sharing across cache lines.
 
 ### **Reduce unpredictable branches**
 
-Bad:
+An unpredictable data-dependent branch on the hot path costs ~15–20 cycles per
+mispredict:
 
 ```rust
 if unlikely_condition() { slow_path(); }
 ```
 
-Better:
+Options:
 
 * Pre-filter data  
 * Use lookup tables  
@@ -157,10 +160,14 @@ Better:
 fn slow_path() { /* ... */ }
 ```
 
-### **Hint branch likelihood (nightly / careful use)**
+### **Hint branch likelihood (careful use)**
 
 ```rust
-if std::intrinsics::unlikely(err) { ... }
+if err {
+    std::hint::cold_path(); // stable: marks this branch as the rare one
+    ...
+}
+// std::hint::likely / unlikely exist too, but are still nightly-only.
 ```
 
 ---
@@ -309,7 +316,7 @@ Document invariants aggressively.
 | Single-threaded event loop | No locks |
 | SPSC ring buffer | Lock-free handoff |
 | Preallocated object pools | No allocation |
-| State machine over async | Fewer branches |
+| Hand-written state machine over async | No executor/waker indirection, explicit control of scheduling |
 | Flat buffers | Cache friendly |
 
 ---
@@ -323,14 +330,3 @@ Rust excels at:
 * Memory safety without GC pauses
 
 But **Java + ZGC** or **Go + tuned GC** may outperform Rust *in dev speed*, not tail latency.
-
----
-
-If you want, I can:
-
-* Show a **lock-free ring buffer** in Rust  
-* Analyze a **Rust service hot path**  
-* Compare **Rust vs Go low-latency tradeoffs** (similar to your Gin/Golang work)  
-* Provide a **low-latency Rust server template**
-
-Just tell me your use case (networking, trading, storage, RPC, etc.).

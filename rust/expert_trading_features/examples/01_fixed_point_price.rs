@@ -35,8 +35,12 @@ struct Qty(u64);
 impl Px {
     const SCALE: i64 = 10_000; // 4 decimal places
 
+    /// `frac4` is the 4-digit fraction, taking the sign of `whole`:
+    /// from_decimal(-1, 5000) == -1.5000. (A value in (-1, 0) has no signed
+    /// `whole` to carry the sign — build it from raw units: `Px(-5000)`.)
     const fn from_decimal(whole: i64, frac4: i64) -> Px {
-        Px(whole * Px::SCALE + frac4)
+        let frac = if whole < 0 { -frac4 } else { frac4 };
+        Px(whole * Px::SCALE + frac)
     }
     const fn raw(self) -> i64 {
         self.0
@@ -48,8 +52,8 @@ impl Px {
         self.0.checked_add(rhs.0).map(Px)
     }
 
-    // Snap to a coarser tick (e.g. round a theo to the $0.01 grid), round-half-up,
-    // entirely on the integer grid — no float ever touches a price.
+    // Snap to a coarser tick (e.g. round a theo to the $0.01 grid), rounding
+    // halves away from zero, entirely on the integer grid — no float ever touches a price.
     fn round_to_tick(self, tick: i64) -> Px {
         let half = tick / 2;
         let bias = if self.0 >= 0 { half } else { -half };
@@ -75,9 +79,12 @@ impl std::ops::Sub for Px {
 // Only convert to text at the edge (logging / display).
 impl fmt::Display for Px {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let w = self.0 / Px::SCALE;
-        let frac = (self.0 % Px::SCALE).abs();
-        write!(f, "{w}.{frac:04}")
+        // Sign is printed separately: for -0.5000 the whole part is 0, which
+        // would otherwise swallow the minus.
+        let sign = if self.0 < 0 { "-" } else { "" };
+        let abs = self.0.unsigned_abs();
+        let scale = Px::SCALE as u64;
+        write!(f, "{sign}{}.{:04}", abs / scale, abs % scale)
     }
 }
 impl fmt::Debug for Px {
@@ -172,6 +179,14 @@ mod tests {
             Px::from_decimal(123, 4567).round_to_tick(100),
             Px::from_decimal(123, 4600)
         );
+    }
+
+    #[test]
+    fn negative_prices_keep_their_sign() {
+        assert_eq!(Px(-5000).to_string(), "-0.5000");
+        assert_eq!(Px::from_decimal(-1, 5000), Px(-15_000));
+        assert_eq!(Px::from_decimal(-1, 5000).to_string(), "-1.5000");
+        assert_eq!(Px::from_decimal(123, 4500).to_string(), "123.4500");
     }
 
     #[test]

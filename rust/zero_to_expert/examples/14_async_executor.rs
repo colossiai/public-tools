@@ -24,6 +24,9 @@ use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 use std::thread::{self, Thread};
 
 // --- Build a Waker by hand from a parked thread -------------------------------
+// (In real code, implement the safe `std::task::Wake` trait for an Arc'd type and
+// write `Waker::from(arc)` — no `unsafe`. We go through RawWaker here only to
+// show the vtable that trait generates for you.)
 // A Waker is a type-erased (clone, wake, wake_by_ref, drop) vtable over some
 // data pointer. Ours carries an Arc<Thread>; waking == unparking that thread.
 fn thread_waker(thread: Arc<Thread>) -> Waker {
@@ -59,7 +62,7 @@ fn thread_waker(thread: Arc<Thread>) -> Waker {
 // --- The executor: drive ONE future to completion on this thread --------------
 fn block_on<F: Future>(future: F) -> F::Output {
     // Pin the future to the stack; we never move it after this.
-    let mut future = Box::pin(future);
+    let mut future = std::pin::pin!(future);
     let waker = thread_waker(Arc::new(thread::current()));
     let mut cx = Context::from_waker(&waker);
 

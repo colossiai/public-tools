@@ -11,8 +11,10 @@
 //
 // What Rust changes vs C++:
 //   * The flat array is a `Vec<u64>` (heap, sized at construction) instead of a
-//     giant `std::array` member — no risk of blowing the stack, and bounds are
-//     checked in debug builds (and elided in release where provably safe).
+//     giant `std::array` member — no risk of blowing the stack. Indexing is
+//     bounds-checked in EVERY build (the check is elided only where the optimizer
+//     can prove it); it's integer OVERFLOW checks that are debug-only, so
+//     reductions use `checked_sub` rather than wrapping silently in release.
 //   * `Option<…>`/sentinels for "empty side" are explicit; no magic -1 unless we
 //     choose it. We benchmark this against `BTreeMap` in `cargo bench`.
 // ============================================================================
@@ -52,7 +54,8 @@ impl OrderBook {
 
     // Remove size (cancel/execute) — O(1), with a cheap re-scan only if the top empties.
     pub fn reduce_bid(&mut self, tick: i32, qty: u64) {
-        self.bid_qty[tick as usize] -= qty;
+        let level = &mut self.bid_qty[tick as usize];
+        *level = level.checked_sub(qty).expect("reduce exceeds resting bid qty");
         if tick == self.best_bid && self.bid_qty[tick as usize] == 0 {
             while self.best_bid >= MIN_TICK && self.bid_qty[self.best_bid as usize] == 0 {
                 self.best_bid -= 1;
@@ -60,7 +63,8 @@ impl OrderBook {
         }
     }
     pub fn reduce_ask(&mut self, tick: i32, qty: u64) {
-        self.ask_qty[tick as usize] -= qty;
+        let level = &mut self.ask_qty[tick as usize];
+        *level = level.checked_sub(qty).expect("reduce exceeds resting ask qty");
         if tick == self.best_ask && self.ask_qty[tick as usize] == 0 {
             while self.best_ask < MAX_TICK && self.ask_qty[self.best_ask as usize] == 0 {
                 self.best_ask += 1;

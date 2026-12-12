@@ -28,13 +28,14 @@ threads and confirms **zero torn reads** across ~19M snapshots.
   writer (the book) publishing to many strategy readers — no reader can stall the
   writer or each other.
 - **Why it's a Rust showcase:** the unsafe interior (`UnsafeCell<T>` + the sequence
-  protocol) is wrapped in a fully safe generic `SeqLock<T>`; callers never write
-  `unsafe`, and `unsafe impl Sync` states the single-writer contract that makes it
-  sound. The demo's live-writer test proves the consistency invariant
+  protocol) is wrapped in a fully safe API; callers never write `unsafe`. The
+  single-writer contract is enforced by the types: `seqlock()` returns one
+  non-`Clone` `Writer` (`write(&mut self)`) and a cloneable `Reader`, so two
+  concurrent writers can't be expressed. The demo's live-writer test proves the consistency invariant
   (`ask - bid == SPREAD`) held on every one of ~19M concurrent snapshots.
 - **Honest caveat (in the demo):** the concurrent volatile read/write of the payload
-  is, strictly, a benign data race in the abstract memory model that the sequence
-  check makes safe in practice; rigorous implementations read field-by-field with
+  is, strictly, a data race in the abstract memory model (Miri flags it) that the
+  sequence check makes harmless in practice; rigorous implementations read field-by-field with
   atomics. We keep the classic shape to show the protocol.
 
 ## Reproduce

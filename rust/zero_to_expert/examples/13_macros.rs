@@ -25,7 +25,10 @@ macro_rules! max {
         // that's expected for a variadic macro, so silence the lint locally.
         #[allow(unused_mut)]
         let mut m = $first;
-        $( if $rest > m { m = $rest; } )*   // expands once per $rest
+        // Bind each argument to a local FIRST: writing `$rest` twice would paste
+        // the expression twice and run its side effects twice (the classic
+        // C-macro bug — hygiene doesn't save you from double evaluation).
+        $( let r = $rest; if r > m { m = r; } )*   // expands once per $rest
         m
     }};
 }
@@ -99,6 +102,14 @@ mod tests {
         assert_eq!(max!(1), 1);
         assert_eq!(max!(1, 9, 3), 9);
         assert_eq!(max!(5, 4, 3, 2, 1), 5);
+        // Each argument is evaluated exactly once.
+        let mut calls = 0;
+        let mut next = || {
+            calls += 1;
+            9
+        };
+        assert_eq!(max!(1, next()), 9);
+        assert_eq!(calls, 1);
     }
 
     #[test]

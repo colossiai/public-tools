@@ -5,8 +5,9 @@
 // Java:  interfaces are nominal and must be declared AT the class definition
 //        ("class C implements I"). You can't add an interface to a type you
 //        don't own.
-// Go:    interfaces are structural and implicit — but there's no coherence, no
-//        generics-with-constraints story like this, and no zero-cost monomorph.
+// Go:    interfaces are structural and implicit — but there's no coherence, and
+//        generics (1.18+) take constraints yet don't promise full
+//        monomorphization, so static dispatch isn't guaranteed.
 // C++:   concepts/templates give monomorphization, but no orphan rule and the
 //        error messages are famously rough.
 //
@@ -24,7 +25,7 @@ fn main() {
     static_vs_dynamic_dispatch();
 }
 
-// --- Implement your trait for a type you don't own (here: i32 and str) -------
+// --- Implement your trait for a type you don't own (here: i32 and String) -------
 trait Summary {
     fn summary(&self) -> String;
 }
@@ -74,7 +75,7 @@ fn static_vs_dynamic_dispatch() {
     println!("[static]  {}", describe_static(&99));
 
     // A heterogeneous list is only possible via trait objects:
-    let items: Vec<Box<dyn Summary>> = vec![Box::new(1), Box::new(2)];
+    let items: Vec<Box<dyn Summary>> = vec![Box::new(1), Box::new(String::from("two"))];
     for it in &items {
         println!("[dynamic] {}", describe_dynamic(it.as_ref()));
     }

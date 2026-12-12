@@ -12,66 +12,106 @@
 //
 // Why this is a great fit for Rust:
 //   * The unsafe interior (an `UnsafeCell<T>` + sequence protocol) is wrapped in a
-//     fully safe, generic `SeqLock<T>` API — callers never write `unsafe`.
-//   * `unsafe impl Sync` states the exact contract (single writer) that makes it
-//     sound, and `T: Copy` ensures a snapshot is a trivial bitwise read.
+//     fully safe API — callers never write `unsafe`.
+//   * The SINGLE-WRITER contract is encoded in the types, like the SPSC ring in
+//     demo 02: `seqlock()` returns one `Writer` (not `Clone`, `write(&mut self)`)
+//     and a `Reader` you can clone freely. Two concurrent writers — the thing
+//     that would break the protocol — simply can't be expressed.
+//   * `T: Copy` keeps a snapshot a trivial bitwise read, and the reader holds it
+//     as `MaybeUninit<T>` until the sequence check passes, so a torn snapshot is
+//     never materialized as a (possibly invalid) `T`.
 //
 // Honest caveat: the concurrent volatile read/write of `data` is, in the strict
-// abstract memory model, a (benign) data race that the sequence check makes safe
-// in practice on real hardware. Rigorous implementations (crossbeam's seqlock,
-// the `seqlock` crate) read field-by-field with atomics. We keep the classic
-// shape to show the protocol.
+// abstract memory model, a data race that the sequence check makes harmless in
+// practice on real hardware (Miri will flag it). Rigorous implementations store
+// the payload in atomics. We keep the classic shape to show the protocol.
 // ============================================================================
 
 use std::cell::UnsafeCell;
+use std::mem::MaybeUninit;
 use std::sync::atomic::{fence, AtomicUsize, Ordering};
 use std::sync::Arc;
 
-pub struct SeqLock<T> {
+struct SeqLock<T> {
     seq: AtomicUsize, // even = stable, odd = write in progress
     data: UnsafeCell<T>,
 }
 
-// SAFETY: sound for a SINGLE writer plus any number of readers. The writer's
-// even/odd sequence transitions, paired with the readers' retry-on-mismatch,
-// ensure a reader only returns a snapshot taken entirely within one stable
-// (even, unchanged) window.
+// SAFETY: sound for a SINGLE writer plus any number of readers — which the
+// `Writer`/`Reader` handles below guarantee. The writer's even/odd sequence
+// transitions, paired with the readers' retry-on-mismatch, ensure a reader only
+// returns a snapshot taken entirely within one stable (even, unchanged) window.
 unsafe impl<T: Send> Sync for SeqLock<T> {}
 
-impl<T: Copy> SeqLock<T> {
-    pub fn new(v: T) -> Self {
-        SeqLock {
-            seq: AtomicUsize::new(0),
-            data: UnsafeCell::new(v),
+/// The writing half. Not `Clone` — there can be exactly one.
+pub struct Writer<T> {
+    lock: Arc<SeqLock<T>>,
+}
+
+/// A reading half. Clone one per reader thread.
+pub struct Reader<T> {
+    lock: Arc<SeqLock<T>>,
+}
+
+impl<T> Clone for Reader<T> {
+    fn clone(&self) -> Self {
+        Reader {
+            lock: Arc::clone(&self.lock),
         }
     }
+}
 
-    /// Publish a new value. Must be called by the single writer only.
-    pub fn write(&self, v: T) {
-        let s = self.seq.load(Ordering::Relaxed);
-        self.seq.store(s.wrapping_add(1), Ordering::Relaxed); // -> odd: in progress
+/// Create a seqlock holding `v`: one `Writer`, and a `Reader` to clone.
+pub fn seqlock<T: Copy>(v: T) -> (Writer<T>, Reader<T>) {
+    let lock = Arc::new(SeqLock {
+        seq: AtomicUsize::new(0),
+        data: UnsafeCell::new(v),
+    });
+    (
+        Writer {
+            lock: Arc::clone(&lock),
+        },
+        Reader { lock },
+    )
+}
+
+impl<T: Copy> Writer<T> {
+    /// Publish a new value. `&mut self` on the only `Writer` => single writer.
+    pub fn write(&mut self, v: T) {
+        let l = &*self.lock;
+        let s = l.seq.load(Ordering::Relaxed);
+        l.seq.store(s.wrapping_add(1), Ordering::Relaxed); // -> odd: in progress
         fence(Ordering::Release);
-        // SAFETY: single writer; readers that observe the odd seq will retry.
-        unsafe { std::ptr::write_volatile(self.data.get(), v) };
-        self.seq.store(s.wrapping_add(2), Ordering::Release); // -> even: published
+        // SAFETY: we are the single writer; readers that observe the odd seq (or
+        // a changed seq afterwards) discard what they read.
+        unsafe { std::ptr::write_volatile(l.data.get(), v) };
+        l.seq.store(s.wrapping_add(2), Ordering::Release); // -> even: published
     }
+}
 
+impl<T: Copy> Reader<T> {
     /// Take a consistent snapshot. Wait-free for the writer; readers spin only
     /// while a write is actually in flight.
     pub fn read(&self) -> T {
+        let l = &*self.lock;
         loop {
-            let s1 = self.seq.load(Ordering::Acquire);
+            let s1 = l.seq.load(Ordering::Acquire);
             if s1 & 1 != 0 {
                 std::hint::spin_loop(); // writer mid-update — try again
                 continue;
             }
-            // SAFETY: bounded by the seq re-check below; if a write overlapped this
-            // read, s2 != s1 and we discard the (possibly torn) value.
-            let v = unsafe { std::ptr::read_volatile(self.data.get()) };
+            // Read the bytes as MaybeUninit<T>: if a write overlapped, they may be
+            // torn and not a valid `T` at all (think `bool` or an enum), so we
+            // must not call them a `T` until the seq re-check passes.
+            // SAFETY: `data` is valid for reads of size_of::<T>() bytes, and any
+            // bit pattern is a valid MaybeUninit<T>.
+            let v = unsafe { std::ptr::read_volatile(l.data.get() as *const MaybeUninit<T>) };
             fence(Ordering::Acquire);
-            let s2 = self.seq.load(Ordering::Relaxed);
+            let s2 = l.seq.load(Ordering::Relaxed);
             if s1 == s2 {
-                return v; // stable window: snapshot is consistent
+                // SAFETY: no write overlapped the read, so `v` is a whole value
+                // the writer published.
+                return unsafe { v.assume_init() }; // stable window: consistent
             }
         }
     }
@@ -91,24 +131,24 @@ fn main() {
     use std::sync::atomic::AtomicBool;
     use std::thread;
 
-    let book = Arc::new(SeqLock::new(TopOfBook {
+    let (mut writer, reader) = seqlock(TopOfBook {
         bid: 1_000_000,
         ask: 1_000_000 + SPREAD,
         bid_sz: 10,
         ask_sz: 10,
-    }));
+    });
     let stop = Arc::new(AtomicBool::new(false));
 
     // One writer, hammering updates while preserving the invariant ask-bid==SPREAD.
+    // The Writer MOVES into this thread; no other thread can ever write.
     let w = {
-        let book = Arc::clone(&book);
         let stop = Arc::clone(&stop);
         thread::spawn(move || {
             let mut bid = 1_000_000i64;
             let mut updates = 0u64;
             while !stop.load(Ordering::Relaxed) {
                 bid += 1;
-                book.write(TopOfBook {
+                writer.write(TopOfBook {
                     bid,
                     ask: bid + SPREAD,
                     bid_sz: (bid % 97) as u64,
@@ -124,7 +164,7 @@ fn main() {
     // torn read would show ask-bid != SPREAD.
     let readers: Vec<_> = (0..4)
         .map(|_| {
-            let book = Arc::clone(&book);
+            let book = reader.clone();
             let stop = Arc::clone(&stop);
             thread::spawn(move || {
                 let (mut reads, mut torn) = (0u64, 0u64);
@@ -162,32 +202,31 @@ mod tests {
 
     #[test]
     fn single_thread_read_after_write() {
-        let s = SeqLock::new(0u64);
-        s.write(42);
-        assert_eq!(s.read(), 42);
-        s.write(7);
-        assert_eq!(s.read(), 7);
+        let (mut w, r) = seqlock(0u64);
+        w.write(42);
+        assert_eq!(r.read(), 42);
+        w.write(7);
+        assert_eq!(r.read(), 7);
     }
 
     #[test]
     fn concurrent_reads_are_never_torn() {
         use std::sync::atomic::AtomicBool;
         use std::thread;
-        let book = Arc::new(SeqLock::new(TopOfBook {
+        let (mut writer, book) = seqlock(TopOfBook {
             bid: 100,
             ask: 100 + SPREAD,
             bid_sz: 1,
             ask_sz: 1,
-        }));
+        });
         let stop = Arc::new(AtomicBool::new(false));
         let w = {
-            let book = Arc::clone(&book);
             let stop = Arc::clone(&stop);
             thread::spawn(move || {
                 let mut bid = 100i64;
                 while !stop.load(Ordering::Relaxed) {
                     bid += 1;
-                    book.write(TopOfBook {
+                    writer.write(TopOfBook {
                         bid,
                         ask: bid + SPREAD,
                         bid_sz: 1,

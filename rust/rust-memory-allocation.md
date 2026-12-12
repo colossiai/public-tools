@@ -94,7 +94,6 @@ Rust's compile-time memory checks mean:
 
 If you're coming from a GC language like Java, think of Rust's **ownership system** as compile-time memory tracking that replaces the need for runtime garbage collection.
 
-Want to see how Rust's ownership and memory management compares to another language you're using?
 
 # Compare Rust and Java about memory management
 
@@ -110,7 +109,7 @@ Here's a **detailed comparison** between **Rust and Java** regarding **ownership
 | Allocation | Manual via `Box`, `Rc`, `Arc`, etc. | Automatic (using `new`) |
 | Deallocation | Deterministic, at scope end | Non-deterministic (GC decides when) |
 | Performance | High, no GC pauses | Lower, possible GC pauses |
-| Safety | Guaranteed at compile-time | Runtime safety with potential for leaks |
+| Safety | Memory safety checked at compile time | Memory safety enforced at runtime (GC, bounds and null checks) |
 | Concurrency | Safe with ownership + borrowing rules | Multi-threading with GC and synchronized |
 
 ---
@@ -143,7 +142,7 @@ fn takes_ownership(s: String) {
 
 * No concept of "ownership"; all objects are shared references unless manually guarded.
 
-* You can pass references around freely (risk of leaks if you forget to nullify or break cycles).
+* You can pass references around freely. The tracing GC reclaims unreachable objects, cycles included; "leaks" come from objects that stay *reachable* by accident (a forgotten cache or listener).
 
 ```java
 public class Example {  
@@ -254,12 +253,11 @@ Data races and race conditions are **possible** if not handled properly.
 | Memory Allocation | Manual (safe with ownership) | Automatic (`new` keyword) |
 | Memory Deallocation | Scope-based, deterministic | GC-based, non-deterministic |
 | Performance | High, predictable | Varies, GC may cause pauses |
-| Safety | Enforced by compiler | Enforced at runtime |
+| Memory safety | Enforced by compiler | Enforced at runtime |
 | Concurrency | Zero-cost abstractions, safe | Thread-safe with programmer effort |
 
 ---
 
-Would you like an example of how the same logic would be written in both Java and Rust to compare style and safety?
 
 # **Rust Box<T> equivalent in C++**
 
@@ -333,7 +331,7 @@ std::unique_ptr<int> b = std::move(a); // a is now nullptr
 
 ### **❗ Not the Same as `shared_ptr`**
 
-Rust's `Rc<T>` or `Arc<T>` are more like C++ `std::shared_ptr` or `std::atomic_shared_ptr` — used when multiple owners exist.
+Rust's `Arc<T>` is the counterpart of C++ `std::shared_ptr<T>` — used when multiple owners exist. `shared_ptr`'s reference count is already atomic, so it matches `Arc`; C++ has no standard equivalent of the cheaper, single-threaded `Rc<T>`. (`std::atomic<std::shared_ptr<T>>` is something else: an atomically *replaceable* pointer.)
 
 ---
 
@@ -342,9 +340,8 @@ Rust's `Rc<T>` or `Arc<T>` are more like C++ `std::shared_ptr` or `std::atomic_s
 | Rust | C++ | Purpose |
 | ----- | ----- | ----- |
 | `Box<T>` | `std::unique_ptr<T>` | Single-owner heap allocation |
-| `Rc<T>` | `std::shared_ptr<T>` | Shared ownership (non-threaded) |
-| `Arc<T>` | `std::shared_ptr<T>` + atomic | Shared ownership across threads |
+| `Rc<T>` | *(no std equivalent)* | Shared ownership, non-atomic count, single thread only |
+| `Arc<T>` | `std::shared_ptr<T>` | Shared ownership across threads (atomic count) |
 
 ---
 
-Would you like to see how to implement a `Box<T>`-like smart pointer manually in C++ for learning?

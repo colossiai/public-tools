@@ -1,4 +1,4 @@
-# Key points to lean Rust as advanced programmer already familiar with C++/go/Java.
+# Key points to learn Rust as advanced programmer already familiar with C++/go/Java.
 
 If you're an advanced programmer already familiar with C++, Go, and Java, you can focus on the following key points to learn Rust effectively:
 
@@ -25,7 +25,7 @@ If you're an advanced programmer already familiar with C++, Go, and Java, you ca
 ### 5. **Error Handling**
 
 - Rust uses **Result** and **Option** types for error handling, which contrasts with Go’s error return pattern or Java’s exceptions.  
-- Learn how to work with **unwrap** (unsafe), **? operator**, and pattern matching to handle errors.
+- Learn how to work with the **? operator** and pattern matching to handle errors, and when **unwrap** is acceptable (it is not `unsafe` — it panics on `None`/`Err`).
 
 ### 6. **Cargo and Crates**
 
@@ -93,14 +93,14 @@ std::string s2 = std::move(s1);  // Ownership is moved from s1 to s2
 
 1. **Ownership transfer**: Both Rust’s assignment and C++ `std::move()` transfer ownership of the value from one variable to another.  
      
-2. **No access to original variable after move**: In Rust, after `let s2 = s1;`, you can't access `s1`. In C++, after `std::move(s1)`, you can technically still access `s1`, but it's not safe and can result in undefined behavior.
+2. **No access to original variable after move**: In Rust, after `let s2 = s1;`, you can't access `s1`. In C++, after `std::move(s1)`, you can still access `s1`; it is in a valid but unspecified state, so reading it is a logic bug rather than undefined behavior.
 
 ### Key Differences:
 
 1. **Memory Safety**:  
      
    - Rust’s move semantics are enforced at **compile-time**. The compiler ensures that once a value is moved, you can't accidentally use the original variable.  
-   - C++ relies on **runtime checks** (or lack thereof), and the programmer must manually avoid using moved-from objects. This opens up the possibility for **undefined behavior** if not handled properly.
+   - C++ has **no check at all** (at most a linter warning such as clang-tidy `bugprone-use-after-move`); the programmer must manually avoid using moved-from objects. Doing so is not undefined behavior for standard types, but it is a silent logic bug.
 
    
 
@@ -172,7 +172,7 @@ fn main() {
 
     s_ref.push_str(" World");
 
-    // s_ref is no longer valid after the borrow ends (scope), and s can be used again
+    // the borrow ends at the last use of s_ref (not at end of scope), so s can be used again
 
     println!("{}", s); // Prints "Hello World"
 
@@ -213,7 +213,7 @@ fn main() {
 
     // let s_ref_mut = &mut s;  // This would cause a compile-time error
 
-    // After the immutable references go out of scope, we can borrow mutably
+    // After the last use of the immutable references, we can borrow mutably
 
     let s_ref_mut = &mut s; // Now we can borrow mutably
 
@@ -227,7 +227,7 @@ fn main() {
 In this example:
 
 - You can have multiple immutable references (`s_ref1` and `s_ref2`), but once they are in use, you can't create a mutable reference until they are no longer in use.  
-- Once the immutable borrows go out of scope, you can create a mutable borrow and modify the value.
+- Once the immutable borrows are no longer used (their last use, not the end of the block), you can create a mutable borrow and modify the value.
 
 ### Conclusion:
 
@@ -245,7 +245,7 @@ Yes, this will **trigger a compile-time error**.
 
 ### Why?
 
-The function signature `print_length(s: &String)` expects an **immutable reference** (`&String`), not the ownership of the `String` itself. When you try to pass `s` directly, you're trying to move or transfer ownership of `s` to the function, but the function only accepts a reference, not ownership.
+The function signature `print_length(s: &String)` expects an **immutable reference** (`&String`), not the ownership of the `String` itself. Passing `s` directly is simply a **type mismatch**: `String` is not `&String`, and Rust never borrows implicitly at a call site. Nothing is moved — the call is rejected before ownership comes into it.
 
 ### Example with Error:
 
@@ -264,7 +264,7 @@ fn main() {
 
     // expected reference `&String`, found `String`
 
-    print_length(s);  // Error: `s` is moved here
+    print_length(s);  // error[E0308]: mismatched types (help: consider borrowing: `&s`)
 
 }
 ```
@@ -272,8 +272,9 @@ fn main() {
 ### Why does this happen?
 
 - `print_length` expects an **immutable reference** (`&String`), not ownership of the value.  
-- When you pass `s` directly, you're trying to **move** the ownership of `s` into the function, which is not compatible with the function signature that expects a reference (`&String`).  
-- After passing `s` by value (not as a reference), `s` is no longer valid in `main()`. The compiler ensures that you can't use it after it's moved, hence the error.
+- `s` has type `String`; the parameter has type `&String`. These are different types, so the call does not type-check.  
+- Because the call is rejected, `s` is not moved and stays valid in `main()`.  
+- Idiomatic signatures take `&str` rather than `&String`; `&s` still works there because `&String` coerces to `&str` (deref coercion).
 
 ### Correct Way:
 
@@ -327,7 +328,7 @@ std::string str2 = std::move(str1); // Ownership of the string is moved to str2
 
 #### In Rust:
 
-```rst
+```rust
 fn print_ref(s: &String) {
     println!("{}", s);
 }
@@ -352,7 +353,7 @@ void print_ref(const std::string& s) {
 1. **Ownership Transfer**:  
      
    - **Rust**: The move operation (`let str2 = str1;`) automatically moves ownership of `str1` to `str2`, and `str1` is no longer valid.  
-   - **C++**: `std::move(str1)` is a **manual** hint to the compiler that ownership should be moved, and `str1` remains valid (but in an unspecified state). You can still technically use `str1` after `std::move()`, but it’s unsafe and leads to undefined behavior if not handled properly.
+   - **C++**: `std::move(str1)` is a **manual** hint to the compiler that ownership should be moved, and `str1` remains valid (but in an unspecified state). You can still use `str1` after `std::move()` — that is not undefined behavior, but its contents are unspecified, so it is a logic bug unless you reassign it first.
 
    
 

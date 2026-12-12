@@ -22,11 +22,12 @@ each message into an owned struct first). Best of 7.
 
 ## Interpretation
 
-- The zero-copy view is **~1.15× faster** here *and*, more importantly, allocates
-  **nothing** — it reads fields directly out of the receive buffer. For small fixed
-  records the parse cost is similar; the real win is avoiding per-message struct
-  construction/allocation entirely, which matters at feed rates of millions of
-  messages/second and for keeping the hot path allocation-free (see demo 04).
+- The zero-copy view is **~1.15× faster** here. Note that **neither side allocates**:
+  the "owned" parse builds a small struct on the stack, so this measures decoding
+  two fields in place vs materializing them first — a modest gap, as expected for a
+  22-byte record. The view pays off more as records grow (you decode only the
+  fields you touch) and when the alternative really is a heap-owned message
+  (`Vec`/`String` fields), which this benchmark does not model.
 - **Why it's a Rust showcase:** the message is `#[repr(C)]` with byte-array fields, so
   `align_of == 1` and a view can be cast from *any* `&[u8]` of the right length with
   only a length check — no alignment hazard. The `unsafe` cast is wrapped behind a

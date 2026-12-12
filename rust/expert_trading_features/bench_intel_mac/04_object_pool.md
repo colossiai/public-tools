@@ -11,6 +11,11 @@ The hot-path pattern **acquire → touch → release**, 20,000,000 iterations, t
 the pre-allocated free-list pool vs `Box::new(...)` / `drop`. Both touch the object;
 the `Box` is `black_box`-ed so the allocation can't be elided. ns/op, best of 7.
 
+This is the pool's **best case**: only one object is ever live, so the same slot is
+recycled every iteration and stays in L1. The harness also uses a stripped-down copy
+of the pool (bare `usize` handles, no occupancy check), so it is a floor for the
+demo's checked `Pool<T>`, not a measurement of it.
+
 ## Results
 
 | run | pool (ns/op) | `Box::new`/drop (ns/op) | speedup |
@@ -27,9 +32,11 @@ the `Box` is `black_box`-ed so the allocation can't be elided. ns/op, best of 7.
   every time → bounded latency. (`Box::new`/drop here exercises the real allocator;
   without the `black_box` LLVM would delete the alloc/free pair entirely.)
 - **What Rust adds over the C++ version:** the pool hands out a typed `Handle` (an
-  index), not a raw `T*`, and `release(handle)` *consumes* the handle by value — so a
-  use-after-free or double-free is far harder to write than with raw pointers. The
-  `unsafe` is confined to `get`/`release`; storage is `Vec<MaybeUninit<T>>`.
+  index), not a raw `T*`. `Handle` is not `Copy`/`Clone` and `release(handle)`
+  *consumes* it — so use-after-release and double-release are compile errors. A
+  per-slot occupancy flag catches the one thing the types can't (a handle from a
+  different pool). The `unsafe` is confined to `get`/`release`/`Drop`; storage is
+  `Vec<MaybeUninit<T>>`.
 
 ## Reproduce
 

@@ -13,8 +13,10 @@
 // What Rust changes vs C++:
 //   * Prefetch is a target-specific intrinsic: `core::arch::x86_64::_mm_prefetch`
 //     (unsafe, behind `#[cfg(target_arch)]`), with a portable no-op fallback.
-//   * Branch-likelihood hints (`[[likely]]`) have no stable surface in Rust; you
-//     lean on the optimizer / `#[cold]` for the rare path. As in C++, at `-O3`
+//   * Branch-likelihood hints: C++ has `[[likely]]`/`[[unlikely]]`. Stable Rust
+//     marks the RARE side instead — `#[cold]` on a function, or
+//     `std::hint::cold_path()` inside a branch (`hint::likely`/`unlikely` are
+//     still unstable). As in C++, at `-O3`
 //     LLVM often already emits a branchless `cmov`, so the win can vanish —
 //     measure, don't guess.
 // ============================================================================
@@ -101,7 +103,7 @@ fn main() {
 // Branchless `max` without a comparison branch — handy on a hot path. We test
 // that the bit-twiddling matches the obvious version on a range of inputs.
 fn branchless_max(a: i32, b: i32) -> i32 {
-    let diff = (a - b) as i64;
+    let diff = a as i64 - b as i64; // widen FIRST: `a - b` can overflow i32
     let mask = (diff >> 63) as i32; // 0 if a>=b, -1 if a<b
                                     // a if a>=b else b, without a branch
     a ^ ((a ^ b) & mask)
@@ -117,6 +119,15 @@ mod tests {
             for b in -20..20 {
                 assert_eq!(branchless_max(a, b), a.max(b), "a={a} b={b}");
             }
+        }
+        // The extremes are where a naive `a - b` in i32 overflows.
+        for (a, b) in [
+            (i32::MAX, -1),
+            (i32::MIN, 1),
+            (i32::MAX, i32::MIN),
+            (i32::MIN, i32::MAX),
+        ] {
+            assert_eq!(branchless_max(a, b), a.max(b), "a={a} b={b}");
         }
     }
 

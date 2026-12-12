@@ -798,7 +798,7 @@ fn bench_11_zero_copy() {
         }
         n as i64
     });
-    line("11_zero_copy", format!("view = {ms_view:.2} ms   owned-copy = {ms_owned:.2} ms   ratio {:.2}x (view also avoids all allocation)", ms_owned / ms_view.max(f64::MIN_POSITIVE)));
+    line("11_zero_copy", format!("view = {ms_view:.2} ms   owned-copy = {ms_owned:.2} ms   ratio {:.2}x (neither side allocates)", ms_owned / ms_view.max(f64::MIN_POSITIVE)));
 }
 
 fn main() {

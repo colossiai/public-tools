@@ -17,7 +17,7 @@ demo has its own report here:
 | 08 | [Static dispatch](08_static_dispatch.md) | `Box<dyn>` vs enum: **~2.1×** |
 | 09 | [Seqlock](09_seqlock.md) | seqlock vs `Mutex` read: **~15×** |
 | 10 | [Type-state order lifecycle](10_order_state_typestate.md) | type-state vs runtime FSM: **~1.0×** (free safety) |
-| 11 | [Zero-copy wire decode](11_zero_copy_wire.md) | view vs owned-copy parse: **~1.15×** + no alloc |
+| 11 | [Zero-copy wire decode](11_zero_copy_wire.md) | view vs owned-copy parse: **~1.15×** (neither allocates) |
 
 > Results are **machine-specific**. This folder is named for its box
 > (`bench_intel_mac`); numbers from a different CPU/OS/compiler belong in a sibling
@@ -45,8 +45,11 @@ demo has its own report here:
 - **`std::hint::black_box`** wraps inputs and outputs so the optimizer can't hoist
   work out of the timed loop or constant-fold the answer — and, for the dispatch
   demo, so it can't devirtualize the trait-object call back into a direct one.
-- Comparisons are **like-for-like**: the abstraction is timed against the
+- Comparisons aim to be **like-for-like**: the abstraction is timed against the
   hand-written baseline doing the same work, so a ~1.0× ratio genuinely means "free".
+  Two headline ratios flatter the fast side and say so in their reports: the order
+  book (05) compares a cached best against a per-op tree walk, and the object pool
+  (04) is measured in its single-live-object best case.
 
 ## How to read these
 

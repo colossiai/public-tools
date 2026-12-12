@@ -2,8 +2,9 @@
 // 03 — Enums (sum types), exhaustive match, no null, no exceptions
 // Run:  cargo run --example 03_enums_and_pattern_matching
 // ----------------------------------------------------------------------------
-// C++:  std::variant + std::visit is the analog, but verbose and no built-in
-//       exhaustiveness. null pointers and exceptions are the norm.
+// C++:  std::variant + std::visit is the analog — exhaustive, but verbose (the
+//       `overloaded` lambda trick) with no payload destructuring. null pointers
+//       and exceptions are the norm.
 // Java:  sealed interfaces + pattern-matching switch arrived recently; `null`
 //       and checked/unchecked exceptions are pervasive.
 // Go:    no sum types at all (interface{} + type switch, no exhaustiveness);
@@ -81,10 +82,12 @@ fn parse_positive(s: &str) -> Result<u32, ParseErr> {
     }
     // `?` unwraps Ok, or converts+returns Err early — like a checked, explicit,
     // stack-unwind-free exception that's visible in the signature.
-    let n: i64 = s
+    // Parsing straight to u32 makes "-5" and out-of-range input an Err instead
+    // of silently clamping or truncating them.
+    let n: u32 = s
         .parse()
         .map_err(|_| ParseErr::NotANumber(s.to_string()))?;
-    Ok(n.max(0) as u32)
+    Ok(n)
 }
 fn no_exceptions_result() {
     for input in ["42", "", "oops"] {
